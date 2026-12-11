@@ -1,228 +1,170 @@
-# AI Traffic Intelligence System
+# 🚦 AI Traffic Intelligence
+### End-to-End Vehicle Detection, Multi-Object Tracking & Pixel-Level Segmentation
 
-An AI-powered traffic analysis project that combines **YOLO26, ByteTrack and SAM2.1 Tiny** to detect, track and segment vehicles in traffic videos.
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Rival5555/vehicle-detection-tracking-sam2/blob/main/colab_test.ipynb)
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-CUDA%20FP16-EE4C2C?logo=pytorch&logoColor=white)
+![YOLO26](https://img.shields.io/badge/Detector-YOLO26n-00FFFF)
+![SAM2.1](https://img.shields.io/badge/Segmentation-SAM%202.1%20Tiny-0467DF)
+![ByteTrack](https://img.shields.io/badge/Tracker-ByteTrack-2ECC71)
 
-## Project Overview
+> **Turning raw traffic footage into pixel-accurate, ID-persistent structured intelligence.**  
+> Most traffic pipelines stop at bounding boxes. This project fuses **YOLO26**, **ByteTrack**, and **SAM 2.1 Tiny** into a unified vision pipeline that detects vehicles, preserves identities across frames, carves out exact instance masks, counts directional flow, and exports frame-by-frame telemetry to CSV.
 
-This project processes traffic video footage and identifies vehicles across consecutive frames. It combines object detection, multi-object tracking and image segmentation to generate visual outputs and structured vehicle-tracking data.
+---
 
-### Key Features
+## 🎯 Why This Three-Stage Stack?
 
-- Vehicle detection using YOLO26.
-- Multi-object tracking using ByteTrack.
-- Vehicle segmentation using SAM2.1 Tiny.
-- Persistent vehicle tracking IDs.
-- Bounding-box and segmentation-mask visualization.
-- Vehicle detection and tracking data exported to CSV.
-- Video processing and performance reporting.
-- Separate vehicle auto-annotation and tracking experiments.
+Each model solves a distinct failure mode of real-world traffic scenes:
 
-## System Architecture
+| Stage | Model | What It Solves |
+|---|---|---|
+| **1. Detect** | **YOLO26n** (`imgsz=1280`, `conf=0.15`) | High-recall vehicle localization for both foreground and distant traffic across 4 COCO vehicle classes (`car`, `motorcycle`, `bus`, `truck`). |
+| **2. Track** | **ByteTrack** (`bytetrack.yaml`) | Associates detections across frames—even low-confidence ones during brief occlusions—assigning persistent `track_id`s. |
+| **3. Segment** | **SAM 2.1 Tiny** (`FP16 autocast`) | Converts tracked boxes into crisp pixel masks with confidence scores and exact mask areas (`mask_pixels`), enabling fine-grained spatial analysis. |
 
-**Input Traffic Video**
+---
 
-↓
+## 🏗️ System Architecture
 
-**YOLO26 – Vehicle Detection**
+```mermaid
+flowchart LR
+    A[Raw Traffic Video<br/>traffic.mp4] --> B[YOLO26n<br/>Vehicle Detection]
+    B --> C[ByteTrack<br/>Persistent IDs]
+    C --> D[SAM 2.1 Tiny<br/>FP16 Box-Prompted Masks]
+    D --> E[OpenCV Renderer<br/>Masks + Boxes + IDs]
+    D --> F[Telemetry Logger<br/>CSV Export]
+    E --> G[traffic_intelligence.mp4]
+    F --> H[vehicle_tracking.csv]
+```
 
-↓
+---
 
-**ByteTrack – Vehicle Tracking**
+## 🖼️ Visual Showcase
 
-↓
+| Detection & Multi-Object Tracking | SAM 2.1 Multi-Vehicle Segmentation |
+| :---: | :---: |
+| ![Detection and tracking](assets/contact_sheet.jpg) | ![Vehicle segmentation](assets/multi_vehicle_segmentation.jpg) |
+| **Directional Line-Crossing Counter** | **YOLO Auto-Annotation Export** |
+| ![Vehicle counting](assets/counting_line_preview.jpg) | ![Automatic annotation](assets/annotation_preview.jpg) |
 
-**SAM2.1 Tiny – Vehicle Segmentation**
+---
 
-↓
+## 🧪 Inside the Codebase
 
-**OpenCV – Visualization**
+This repository is organized into **production pipelines** and an **R&D lab** documenting how segmentation and temporal propagation were prototyped and refined.
 
-↓
+### Core Pipelines
+| Script | Purpose | Key Output |
+|---|---|---|
+| [`src/full_video_yolo_bytetrack_sam2.py`](src/full_video_yolo_bytetrack_sam2.py) | **Main end-to-end pipeline** — YOLO26 + ByteTrack + FP16 SAM 2.1 Tiny on full video with live stats and GPU memory reporting. | `traffic_intelligence.mp4` + `vehicle_tracking.csv` |
+| [`src/vehicle_counter.py`](src/vehicle_counter.py) | **Directional traffic counter** — counts unique tracked vehicles crossing a configurable horizontal line (`LINE_POSITION = 0.55`) split by class and direction (`up` / `down`). | `counting_traffic_v2.mp4` |
+| [`src/tracking_engine.py`](src/tracking_engine.py) | **Lightweight tracker** — real-time YOLO26 + ByteTrack without SAM2 overhead, overlaying live processing FPS. | `tracked_traffic.mp4` |
+| [`src/validate_tracking.py`](src/validate_tracking.py) | **Tracking persistence auditor** — evaluates ID stability, average vehicles/frame, and tracks surviving 5+ frames. | `tracking_log.csv` |
+| [`src/auto_annotation/annotate_video.py`](src/auto_annotation/annotate_video.py) | **Dataset bootstrapper** — samples frames at fixed intervals and generates normalized YOLO `.txt` labels for downstream training or SAM2 testing. | `outputs/auto_annotation/{images,labels}` |
 
-**Processed Video + CSV Results**
-
-## Technologies Used
-
-- Python
-- PyTorch
-- YOLO26
-- ByteTrack
-- SAM2.1 Tiny
-- OpenCV
-- NumPy
-- Ultralytics
-
-## Supported Vehicle Classes
-
-The main pipeline processes these COCO vehicle classes:
-
-| Class ID | Vehicle |
+### SAM 2.1 R&D & Experiment Suite
+| Script | What It Explores |
 |---|---|
-| 2 | Car |
-| 3 | Motorcycle |
-| 5 | Bus |
-| 7 | Truck |
+| [`src/sam2_image_test.py`](src/sam2_image_test.py) | Single-vehicle box-prompted segmentation baseline. |
+| [`src/sam2_multi_vehicle_test.py`](src/sam2_multi_vehicle_test.py) | Sequential segmentation of every detected vehicle in a crowded frame. |
+| [`src/sam2_guided_pair_test.py`](src/sam2_guided_pair_test.py) | Disambiguating overlapping vehicles using positive + negative center point prompts. |
+| [`src/sam2_multi_point_test.py`](src/sam2_multi_point_test.py) | Multi-point positive/negative prompting to minimize mask overlap between adjacent vehicles. |
+| [`src/sam2_video_tracking_test.py`](src/sam2_video_tracking_test.py) | Temporal mask propagation across frames using `SAM2VideoPredictor`. |
+| [`src/yolo_bytetrack_sam2.py`](src/yolo_bytetrack_sam2.py) | Frame-directory prototype of the full YOLO + ByteTrack + SAM2 integration. |
+| [`src/temporal_vehicle_tracking.py`](src/temporal_vehicle_tracking.py) | Hybrid experiment seeding `SAM2VideoPredictor` with frame-0 ByteTrack boxes (`offload_video_to_cpu=True`). |
 
-## Project Structure
+---
 
-```text
-AI_Traffic_Intelligence/
-│
-├── assets/
-│   ├── annotation_preview.jpg
-│   ├── contact_sheet.jpg
-│   ├── counting_line_preview.jpg
-│   └── multi_vehicle_segmentation.jpg
-│
-├── checkpoints/
-│   └── sam2.1_hiera_tiny.pt
-│
-├── data/
-│   └── videos/
-│       └── traffic.mp4
-│
-├── results/
-│   ├── tracking_log.csv
-│   └── vehicle_tracking.csv
-│
-├── src/
-│   ├── auto_annotation/
-│   │   └── annotate_video.py
-│   ├── full_video_yolo_bytetrack_sam2.py
-│   ├── temporal_vehicle_tracking.py
-│   ├── tracking_engine.py
-│   ├── vehicle_counter.py
-│   ├── validate_tracking.py
-│   ├── yolo_bytetrack_sam2.py
-│   └── SAM2 experiment scripts
-│
-├── .gitignore
-├── requirements.txt
-└── README.md
+## 📊 Structured Telemetry Output
+
+Every run of the main pipeline writes a rich per-detection log to `vehicle_tracking.csv` (sample included in [`results/vehicle_tracking.csv`](results/vehicle_tracking.csv) — **49,378 detections** across **1,800 frames** of 4K traffic footage):
+
+```csv
+frame,timestamp_seconds,track_id,class_id,confidence,x1,y1,x2,y2,segmentation_score,mask_pixels
+1,0.0,1,2,0.9208,754,1369,1428,1983,0.9794,331516
+1,0.0,2,2,0.8833,1154,1311,1667,1796,0.9706,116882
+1,0.0,15,5,0.4823,2126,450,2424,722,0.9679,64524
 ```
 
-## Visual Results
+**Supported COCO Classes:** `2` Car · `3` Motorcycle · `5` Bus · `7` Truck
 
-### Vehicle Detection and Tracking
+---
 
-![Detection and tracking](assets/contact_sheet.jpg)
+## 🚀 Quickstart
 
-### SAM2 Vehicle Segmentation
+### Option A — Run in Google Colab (Recommended, Free T4 GPU)
 
-![Vehicle segmentation](assets/multi_vehicle_segmentation.jpg)
+Click the badge at the top or open [`colab_test.ipynb`](colab_test.ipynb) in Google Colab:
+1. Switch runtime to **T4 GPU** (*Runtime → Change runtime type*).
+2. Run the cells in order — the notebook clones this repo, installs SAM 2, downloads `yolo26n.pt` and `sam2.1_hiera_tiny.pt`, lets you upload a test `.mp4`, runs the full pipeline, and downloads the rendered video + CSV.
 
-### Vehicle Counting
-
-![Vehicle counting](assets/counting_line_preview.jpg)
-
-### Automatic Annotation
-
-![Automatic annotation](assets/annotation_preview.jpg)
-
-## Output Data
-
-The main pipeline generates:
-
-**1. Processed Video**
-
-`traffic_intelligence.mp4`
-
-Contains vehicle bounding boxes, tracking IDs, segmentation masks and frame-level vehicle counts.
-
-**2. Vehicle Tracking CSV**
-
-`vehicle_tracking.csv`
-
-Contains:
-
-- Frame number
-- Timestamp
-- Tracking ID
-- Vehicle class ID
-- Detection confidence
-- Bounding-box coordinates
-- Segmentation score
-- Segmentation mask pixel count
-
-**3. Tracking Log CSV**
-
-`tracking_log.csv`
-
-Contains frame names, tracking IDs, class IDs, confidence scores and bounding-box coordinates.
-
-## Installation
-
-### 1. Clone the repository
+### Option B — Local NVIDIA GPU Setup
 
 ```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
-cd AI_Traffic_Intelligence
-```
+# 1. Clone the repository
+git clone https://github.com/Rival5555/vehicle-detection-tracking-sam2.git
+cd vehicle-detection-tracking-sam2
 
-### 2. Create a virtual environment
+# 2. Create and activate a virtual environment
+python -m venv sam2-venv
+# Linux/macOS: source sam2-venv/bin/activate
+# Windows:     .\sam2-venv\Scripts\Activate.ps1
 
-```bash
-python3 -m venv sam2-venv
-source sam2-venv/bin/activate
-```
+# 3. Install CUDA-enabled PyTorch (example: CUDA 12.1)
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
 
-### 3. Install PyTorch
-
-Install a CUDA-compatible PyTorch and torchvision version suitable for your NVIDIA GPU.
-
-### 4. Install project dependencies
-
-```bash
+# 4. Install core dependencies
 pip install -r requirements.txt
-```
 
-### 5. Install SAM2
-
-```bash
+# 5. Clone and install SAM 2
 git clone https://github.com/facebookresearch/sam2.git sam2_src
-
-cd sam2_src
-pip install -e .
-cd ..
+pip install -e sam2_src
 ```
 
-### 6. Add the required model files
-
-Place the following files in their respective locations:
-
+Place the required assets (excluded from Git due to file size):
 ```text
-yolo26n.pt
-checkpoints/sam2.1_hiera_tiny.pt
-data/videos/traffic.mp4
+yolo26n.pt                          # Auto-downloaded by Ultralytics on first load
+checkpoints/sam2.1_hiera_tiny.pt    # Official Meta SAM 2.1 Tiny checkpoint
+data/videos/traffic.mp4             # Your input traffic video
 ```
 
-The model checkpoints and input video are not included in this repository.
-
-## Run the Main Pipeline
-
-The SAM2 configuration is resolved relative to the SAM2 source directory. Run the script from that directory:
-
+Run the main pipeline from `sam2_src` so Hydra resolves `configs/sam2.1/sam2.1_hiera_t.yaml`:
 ```bash
 cd sam2_src
 python ../src/full_video_yolo_bytetrack_sam2.py
 ```
 
-The output directory will be:
+> **Note:** The main script safeguards previous experiments by raising `FileExistsError` if `outputs/full_video_yolo_bytetrack_sam2/` already exists. Rename or remove the folder before starting a new run.
+
+---
+
+## 📁 Repository Layout
 
 ```text
-outputs/full_video_yolo_bytetrack_sam2/
+vehicle-detection-tracking-sam2/
+├── assets/                          # Visual previews for documentation
+├── results/                         # Sample CSV outputs (vehicle_tracking.csv, tracking_log.csv)
+├── src/
+│   ├── full_video_yolo_bytetrack_sam2.py   # Main YOLO26 + ByteTrack + SAM 2.1 pipeline
+│   ├── vehicle_counter.py                  # Directional line-crossing counter
+│   ├── tracking_engine.py                  # Lightweight detection + tracking script
+│   ├── validate_tracking.py                # Track ID persistence audit
+│   ├── temporal_vehicle_tracking.py        # SAM2 video propagation hybrid
+│   ├── yolo_bytetrack_sam2.py              # Frame-based integration prototype
+│   ├── sam2_*_test.py                      # Single, multi-vehicle, guided-point & video tests
+│   └── auto_annotation/
+│       └── annotate_video.py               # YOLO-format frame & label exporter
+├── colab_test.ipynb                 # Ready-to-run Google Colab GPU notebook
+├── requirements.txt
+└── README.md
 ```
 
-**Note:** The main script currently uses CUDA and expects a compatible NVIDIA GPU. It also stops if its output directory already exists, so preserve or rename previous results before another run.
+---
 
-## Project Goal
+## 🗺️ Roadmap Ideas
 
-To explore the integration of modern computer vision techniques for vehicle detection, multi-object tracking and instance segmentation, with structured outputs that can support further traffic analysis.
-
-## Author
-
-**Yogesh S**
-
-Computer Science and Engineering – Artificial Intelligence and Machine Learning
-
-Interests: Computer Vision, Deep Learning and AI-based applications.
+- [ ] CLI arguments (`argparse`) for video path, confidence threshold, output path, and device selection
+- [ ] Unify directional line-counting + speed estimation directly into the main SAM2 pipeline
+- [ ] Add class-agnostic NMS / overlap filtering to eliminate duplicate multi-class boxes at low confidence
+- [ ] Export analytics dashboards (traffic volume over time, class distribution, lane occupancy)
