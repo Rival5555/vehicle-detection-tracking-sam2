@@ -207,19 +207,27 @@ def main():
                     else:
                         track_ids = [-1] * len(xyxy)
 
-                    # SAM2 segmentation
+                    # SAM2 segmentation (FP16 autocast for faster GPU inference)
 
                     frame_rgb = cv2.cvtColor(
                         frame,
                         cv2.COLOR_BGR2RGB
                     )
 
-                    predictor.set_image(frame_rgb)
+                    with torch.autocast("cuda", dtype=torch.float16):
+                        predictor.set_image(frame_rgb)
 
-                    masks, scores, _ = predictor.predict(
-                        box=xyxy,
-                        multimask_output=False
-                    )
+                        masks, scores, _ = predictor.predict(
+                            box=xyxy,
+                            multimask_output=False
+                        )
+
+                    # Normalize shapes when only a single vehicle is detected:
+                    # SAM2 returns (1, H, W) for 1 box vs (N, 1, H, W) for N > 1 boxes.
+                    if masks.ndim == 3:
+                        masks = masks[:, None, :, :]
+                    if scores.ndim == 1:
+                        scores = scores[:, None]
 
                     frame_vehicle_count = len(xyxy)
                     total_detections += frame_vehicle_count
